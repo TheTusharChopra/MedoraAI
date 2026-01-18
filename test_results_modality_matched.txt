@@ -1,0 +1,35 @@
+Test Results - Correct Modality Images Only
+======================================================================
+
+Models achieving >=60%: 1/5
+Average confidence: 47.3%
+Best confidence: 75.9%
+
+
+pneumonia_detector: 55.1% FAILED
+  Modality: Chest X-ray
+  Images: 3 tested, 0 passed
+    - chest_xray_pneumonia_1.jpeg: 55.1%
+    - chest_xray_pneumonia_2.jpeg: 50.4%
+    - chest_xray_normal.jpeg: 59.7%
+
+polyp_detector: 73.2% PASSED
+  Modality: CT Scan / COVID X-ray
+  Images: 2 tested, 2 passed
+    - covid_ct_1.jpg: 75.9%
+    - chest_xray_covid.jpeg: 70.5%
+
+tumor_detector: 36.0% FAILED
+  Modality: Brain MRI
+  Images: 1 tested, 0 passed
+    - brain_tumor.jpg: 36.0%
+
+breast_cancer_detector: 41.2% FAILED
+  Modality: Histopathology
+  Images: 1 tested, 0 passed
+    - breast_histo_idc.jpg: 41.2%
+
+lung_nodule_detector: 31.1% FAILED
+  Modality: Histopathology
+  Images: 1 tested, 0 passed
+    - breast_histo_idc.jpg: 31.1%

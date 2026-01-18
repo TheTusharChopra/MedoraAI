@@ -1,0 +1,16 @@
+Final Test Results: 10 Real Medical AI Models
+======================================================================
+
+Passed: 2/10
+Average confidence: 40.6%
+
+pneumonia_detector: 77.6% PASSED
+polyp_detector: 67.7% PASSED
+tumor_detector: 30.9% FAILED
+breast_cancer_detector: 35.7% FAILED
+lung_nodule_detector: 31.8% FAILED
+fracture_detector: 24.5% FAILED
+cancer_grading_detector: 37.8% FAILED
+ultrasound_classifier: 44.1% FAILED
+skin_cancer_detector: 20.6% FAILED
+diabetic_retinopathy_detector: 35.5% FAILED
