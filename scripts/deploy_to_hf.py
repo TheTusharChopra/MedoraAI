@@ -3,7 +3,7 @@ import os
 import sys
 
 # Token provided by user
-TOKEN = "YOUR_HF_TOKEN_HERE"
+TOKEN = "None"
 SPACE_NAME = "medora-ai"
 
 print(f"🔑 Logging in...")
