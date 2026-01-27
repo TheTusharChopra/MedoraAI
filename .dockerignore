@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+__pycache__
+models/weights/*.pth
+models/weights/*.bin
+models/weights/breast_cancer_vit.pth.bin
+models/weights/pneumonia_vit.pth
+models/weights/skin_cancer/
+models/weights/diabetic_retinopathy/
+federated_data/
+logs/
+uploads/
+*.DS_Store
+labeled_data.db
+tests/legacy/
+docs/archive/

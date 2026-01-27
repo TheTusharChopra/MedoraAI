@@ -1,0 +1,11 @@
+.git
+.venv
+venv
+__pycache__
+federated_data/
+logs/
+uploads/
+*.DS_Store
+labeled_data.db
+tests/legacy/
+docs/archive/

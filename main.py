@@ -113,32 +113,29 @@ async def lifespan(app: FastAPI):
                 
                 # Get confirmed labels from radiologist review database
                 try:
-                    # Import here to avoid circular dependency
-                    import sqlite3
-                    from api.radiologist_routes import DB_PATH
+                    from utils.database import engine
+                    from sqlalchemy import text
                     
-                    conn = sqlite3.connect(DB_PATH)
-                    cursor = conn.cursor()
-                    
-                    # Get samples confirmed in last 24 hours
-                    cursor.execute("""
-                        SELECT 
-                            review_id,
-                            disease_type,
-                            image_path,
-                            radiologist_label,
-                            ai_prediction,
-                            reviewed_at
-                        FROM labeled_data
-                        WHERE status = 'reviewed'
-                            AND radiologist_label IS NOT NULL
-                            AND datetime(reviewed_at) > datetime('now', '-24 hours')
-                        ORDER BY reviewed_at DESC
-                        LIMIT 100
-                    """)
-                    
-                    confirmed_samples = cursor.fetchall()
-                    conn.close()
+                    with engine.connect() as conn:
+                        # Get samples confirmed in last 24 hours (Postgres syntax)
+                        stmt = text("""
+                            SELECT 
+                                review_id,
+                                disease_type,
+                                image_path,
+                                radiologist_label,
+                                ai_prediction,
+                                reviewed_at
+                            FROM labeled_data
+                            WHERE status = 'reviewed'
+                                AND radiologist_label IS NOT NULL
+                                AND reviewed_at > NOW() - INTERVAL '24 HOURS'
+                            ORDER BY reviewed_at DESC
+                            LIMIT 100
+                        """)
+                        
+                        result = conn.execute(stmt)
+                        confirmed_samples = result.fetchall()
                     
                     if len(confirmed_samples) == 0:
                         logger.info("[Supervised Training] No new confirmed labels, skipping batch")
