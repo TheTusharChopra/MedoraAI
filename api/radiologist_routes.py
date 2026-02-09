@@ -17,6 +17,11 @@ from sqlalchemy import (
 )
 from utils.database import engine, metadata
 
+
+def get_db_connection():
+    """Get raw database connection from engine"""
+    return engine.connect()
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -170,6 +175,7 @@ async def get_pending_reviews(
             reviews = [dict(row._mapping) for row in result]
             
             # Path processing
+            import config
             for review in reviews:
                 path = review['image_path']
                 if path.startswith('temp_'):
@@ -178,6 +184,9 @@ async def get_pending_reviews(
                     review['image_url'] = f"/{path}"
                 else:
                     review['image_url'] = f"/uploads/{os.path.basename(path)}"
+                
+                # Model Name Mapping
+                review['model_used'] = config.MODEL_ROUTES.get(review['disease_type'], review['disease_type'])
             
             return {"reviews": reviews, "count": len(reviews)}
     except Exception as e:
@@ -189,8 +198,29 @@ async def submit_review(
     submission: ReviewSubmission,
     authorization: Optional[str] = Header(None)
 ):
-    radiologist_id = "radiologist_1" # TODO: extract from token
+    # Extract hospital_id from JWT
+    from api.routes import verify_token
+    from fastapi.security import HTTPAuthorizationCredentials
     
+    radiologist_id = "radiologist_1" # Fallback
+    
+    if authorization:
+        try:
+            # Handle "Bearer <token>"
+            token_str = authorization.replace("Bearer ", "")
+            from security.jwt_handler import get_jwt_handler
+            jwt_handler = get_jwt_handler()
+            payload = jwt_handler.verify_token(token_str)
+            radiologist_id = payload.get("sub", "radiologist_1")
+            
+            # If sub is the hospital ID (e.g. fotclinic), use it.
+            # If it's a specific user (e.g. admin_fotclinic), we might want the hospital_id field if available
+            if payload.get("hospital_id"):
+                 radiologist_id = payload.get("hospital_id")
+                 
+        except Exception as e:
+            logger.warning(f"Failed to extract user from token: {e}")
+            
     try:
         with engine.begin() as conn:
             if submission.action == 'skip':

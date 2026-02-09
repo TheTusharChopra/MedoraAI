@@ -65,6 +65,13 @@ class WeightDownloader:
             "md5": None,
             "description": "MobileNet-V2 trained on breast cancer histology (91% accuracy)",
             "alternative_urls": []
+        },
+        "lung_nodule_detector": {
+            "url": "https://huggingface.co/dorsar/lung-cancer-detection/resolve/main/lung_cancer_detection_model.pth",
+            "filename": "lung_ct_cancer_resnet.pth",
+            "md5": None,
+            "description": "ResNet-50 trained on Lung Cancer CT dataset (98% accuracy)",
+            "alternative_urls": []
         }
     }
     

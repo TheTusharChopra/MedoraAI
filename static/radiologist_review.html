@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -411,6 +412,7 @@
                 opacity: 0;
                 transform: translateY(20px);
             }
+
             to {
                 opacity: 1;
                 transform: translateY(0);
@@ -447,6 +449,7 @@
         }
     </style>
 </head>
+
 <body>
     <!-- Sticky Navbar -->
     <nav class="navbar">
@@ -493,7 +496,7 @@
         <!-- Review Card -->
         <div class="review-card" id="review-card" style="display: none;">
             <h2>Case Review</h2>
-            
+
             <div class="review-content">
                 <div class="image-viewer">
                     <img id="medical-image" class="medical-image" src="" alt="Medical Image">
@@ -511,7 +514,7 @@
                             <div class="info-item"><strong>Patient ID:</strong> <span id="patient-id"></span></div>
                             <div class="info-item"><strong>Study Date:</strong> <span id="study-date"></span></div>
                             <div class="info-item"><strong>Modality:</strong> <span id="modality"></span></div>
-                            <div class="info-item"><strong>Disease Type:</strong> <span id="disease-type"></span></div>
+                            <div class="info-item"><strong>Model Used:</strong> <span id="disease-type"></span></div>
                         </div>
                     </div>
 
@@ -521,7 +524,8 @@
                             <h3>🤖 AI Prediction</h3>
                             <span class="confidence-badge" id="confidence-badge">0% Confidence</span>
                         </div>
-                        <div style="font-size: 1.2em; margin: 10px 0; color: #FFFFFF;"><strong>Diagnosis:</strong> <span id="ai-diagnosis"></span></div>
+                        <div style="font-size: 1.2em; margin: 10px 0; color: #FFFFFF;"><strong>Diagnosis:</strong> <span
+                                id="ai-diagnosis"></span></div>
                         <div class="confidence-bar">
                             <div class="confidence-fill" id="confidence-fill" style="width: 0%;"></div>
                         </div>
@@ -530,8 +534,9 @@
                     <!-- Radiologist Label -->
                     <div class="label-section">
                         <h3>Your Diagnosis</h3>
-                        <p style="color: #D9D9D9; margin-bottom: 15px;">Select the correct diagnosis based on your expert review:</p>
-                        
+                        <p style="color: #D9D9D9; margin-bottom: 15px;">Select the correct diagnosis based on your
+                            expert review:</p>
+
                         <div class="label-options">
                             <div class="label-option" data-label="positive">
                                 ✓ Positive - Condition Present
@@ -564,13 +569,13 @@
         let selectedLabel = null;
 
         // Initialize on page load
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', function () {
             loadStatistics();
             loadNextCase();
-            
+
             // Add click handlers for label options
             document.querySelectorAll('.label-option').forEach(option => {
-                option.addEventListener('click', function() {
+                option.addEventListener('click', function () {
                     selectLabel(this.getAttribute('data-label'));
                 });
             });
@@ -628,7 +633,7 @@
             document.getElementById('patient-id').textContent = caseData.patient_id || 'Anonymous';
             document.getElementById('study-date').textContent = new Date(caseData.timestamp || Date.now()).toLocaleDateString();
             document.getElementById('modality').textContent = 'Medical Imaging';
-            document.getElementById('disease-type').textContent = caseData.disease_type || 'Unknown';
+            document.getElementById('disease-type').textContent = caseData.model_used || caseData.disease_type || 'Unknown';
 
             // AI Prediction
             document.getElementById('ai-diagnosis').textContent = caseData.ai_prediction;
@@ -654,7 +659,7 @@
 
         function selectLabel(label) {
             selectedLabel = label;
-            
+
             // Update UI
             document.querySelectorAll('.label-option').forEach(option => {
                 if (option.getAttribute('data-label') === label) {
@@ -674,46 +679,64 @@
                 return;
             }
 
+            // Semantic matching: "positive" means condition present, "negative" means healthy/normal
+            // AI predictions like "Fractured", "Pneumonia", "Malignant" = positive (disease present)
+            // AI predictions like "Normal", "Not Fractured", "Benign", "No Tumor" = negative (healthy)
+            const NEGATIVE_PREDICTIONS = ['normal', 'not fractured', 'benign', 'no tumor', 'no dr', 'negative', 'healthy', 'ct_noncovid'];
+            const aiPredLower = currentCase.ai_prediction.toLowerCase();
+            const aiIsNegative = NEGATIVE_PREDICTIONS.some(neg => aiPredLower.includes(neg));
+
+            // Agrees = both think positive OR both think negative
+            const radiologistThinkPositive = (selectedLabel === 'positive');
+            const aiThinkPositive = !aiIsNegative;
+            const agreesWithAI = (radiologistThinkPositive === aiThinkPositive);
+
             const reviewData = {
                 review_id: currentCase.id,
                 action: 'confirm',
                 radiologist_label: selectedLabel,
                 ai_prediction: currentCase.ai_prediction,
                 confidence: currentCase.confidence,
-                agrees_with_ai: selectedLabel.toLowerCase() === currentCase.ai_prediction.toLowerCase(),
+                agrees_with_ai: agreesWithAI,
                 notes: ''
             };
 
+            const token = localStorage.getItem('access_token');
+            const headers = {
+                'Content-Type': 'application/json'
+            };
+            if (token) {
+                headers['Authorization'] = 'Bearer ' + token;
+            }
+
             fetch('/api/radiologist/submit-review', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: headers,
                 body: JSON.stringify(reviewData)
             })
-            .then(response => response.json())
-            .then(data => {
-                if (data.message || data.success !== false) {
-                    // Show brief success message
-                    const badge = selectedLabel.toLowerCase() === currentCase.ai_prediction.toLowerCase() 
-                        ? '✓ Agrees with AI' 
-                        : '⚠ Disagrees with AI';
-                    
-                    console.log('Review submitted:', badge);
-                    
-                    // Load next case after brief delay
-                    setTimeout(() => {
-                        loadStatistics();
-                        loadNextCase();
-                    }, 500);
-                } else {
-                    alert('Error submitting review: ' + (data.error || 'Unknown error'));
-                }
-            })
-            .catch(error => {
-                console.error('Error submitting review:', error);
-                alert('Error submitting review: ' + error.message);
-            });
+                .then(response => response.json())
+                .then(data => {
+                    if (data.message || data.success !== false) {
+                        // Show brief success message
+                        const badge = selectedLabel.toLowerCase() === currentCase.ai_prediction.toLowerCase()
+                            ? '✓ Agrees with AI'
+                            : '⚠ Disagrees with AI';
+
+                        console.log('Review submitted:', badge);
+
+                        // Load next case after brief delay
+                        setTimeout(() => {
+                            loadStatistics();
+                            loadNextCase();
+                        }, 500);
+                    } else {
+                        alert('Error submitting review: ' + (data.error || 'Unknown error'));
+                    }
+                })
+                .catch(error => {
+                    console.error('Error submitting review:', error);
+                    alert('Error submitting review: ' + error.message);
+                });
         }
 
         function skipCase() {
@@ -728,7 +751,7 @@
         }
 
         // Keyboard shortcuts
-        document.addEventListener('keydown', function(event) {
+        document.addEventListener('keydown', function (event) {
             if (event.key === '1') {
                 selectLabel('positive');
             } else if (event.key === '2') {
@@ -741,4 +764,5 @@
         });
     </script>
 </body>
+
 </html>

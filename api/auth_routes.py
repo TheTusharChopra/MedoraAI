@@ -104,7 +104,52 @@ async def login(credentials: LoginRequest):
                     detail=f"Too many login attempts. Retry after {metadata.get('retry_after', 60)} seconds"
                 )
         
-        # Verify credentials
+        # 1. Try Database Authentication (New Registrations)
+        try:
+            from api.user_management import UserManager
+            user_manager = UserManager()
+            
+            # Construct username from hospital_id (e.g. MAYO-01 -> admin_mayo-01)
+            # Or assume hospital_id IS the username if they typed "admin_mayo-01"
+            # But frontend form asks for "Hospital ID", so we assume admin context.
+            
+            # Try as constructed admin username
+            db_username = f"admin_{credentials.hospital_id.lower()}"
+            user = user_manager.authenticate_user(db_username, credentials.password)
+            
+            # If not found, try as raw username (in case they typed the full username)
+            if not user:
+                 user = user_manager.authenticate_user(credentials.hospital_id, credentials.password)
+                 
+            if user:
+                logger.info(f"Database login successful: {user.username}")
+                
+                jwt_handler = get_jwt_handler()
+                access_token = jwt_handler.create_access_token(
+                    hospital_id=user.hospital_id,
+                    role=user.role,
+                    hospital_name=user.hospital_name or user.full_name,
+                    region=user.region or "Global"
+                )
+                refresh_token = jwt_handler.create_refresh_token(user.hospital_id)
+                
+                get_audit_logger().log_authentication(
+                    credentials.hospital_id,
+                    True,
+                    "Login successful (DB)"
+                )
+                
+                return TokenResponse(
+                    access_token=access_token,
+                    refresh_token=refresh_token,
+                    expires_in=900
+                )
+                
+        except Exception as db_e:
+            logger.warning(f"Database auth check failed: {db_e}")
+            # Continue to legacy auth...
+
+        # 2. Legacy / Demo Authentication (Fallback)
         hospital = HOSPITAL_REGISTRY.get(credentials.hospital_id)
         
         if not hospital:
@@ -114,24 +159,15 @@ async def login(credentials: LoginRequest):
                 False,
                 "Hospital not found"
             )
+            # Use same error message to prevent enumeration
             raise HTTPException(
                 status_code=401,
                 detail="Invalid credentials"
             )
         
         if not hospital.get("active"):
-            logger.warning(f"Hospital inactive: {credentials.hospital_id}")
-            get_audit_logger().log_authentication(
-                credentials.hospital_id,
-                False,
-                "Hospital inactive"
-            )
-            raise HTTPException(
-                status_code=403,
-                detail="Hospital account is inactive"
-            )
+            raise HTTPException(status_code=403, detail="Hospital account is inactive")
         
-        # In production: use bcrypt.checkpw()
         if credentials.password != hospital["password"]:
             logger.warning(f"Invalid password for: {credentials.hospital_id}")
             get_audit_logger().log_authentication(
@@ -144,27 +180,21 @@ async def login(credentials: LoginRequest):
                 detail="Invalid credentials"
             )
         
-        # Generate tokens
-        logger.info(f"Generating tokens for: {credentials.hospital_id}")
+        # Generate tokens for legacy user
         jwt_handler = get_jwt_handler()
-        
         access_token = jwt_handler.create_access_token(
             hospital_id=credentials.hospital_id,
             role=hospital["role"],
             hospital_name=hospital["hospital_name"],
             region=hospital["region"]
         )
-        
         refresh_token = jwt_handler.create_refresh_token(credentials.hospital_id)
         
-        # Log successful authentication
         get_audit_logger().log_authentication(
             credentials.hospital_id,
             True,
-            "Login successful"
+            "Login successful (Legacy)"
         )
-        
-        logger.info(f"Successful login: {credentials.hospital_id} ({hospital['hospital_name']})")
         
         return TokenResponse(
             access_token=access_token,

@@ -16,6 +16,8 @@ logging.basicConfig(level=config.LOG_LEVEL)
 logger = logging.getLogger(__name__)
 
 
+import multiprocessing
+
 class QueueHandler:
     """
     Manages async queue and process pool for inference
@@ -33,8 +35,10 @@ class QueueHandler:
         logger.info("Initializing queue handler...")
         
         # Create process pool for CPU-intensive inference
+        # Use 'spawn' to avoid deadlock with PyTorch/Gunicorn
         self.process_pool = ProcessPoolExecutor(
-            max_workers=config.PROCESS_POOL_WORKERS
+            max_workers=config.PROCESS_POOL_WORKERS,
+            mp_context=multiprocessing.get_context('spawn')
         )
         
         # Start background workers

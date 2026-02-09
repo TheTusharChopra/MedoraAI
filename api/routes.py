@@ -367,9 +367,9 @@ async def inference_frontend(
         # Wait for result if queued
         if result.status == "queued":
             import asyncio
-            # Poll for result (max 60 seconds - allows for GPU model loading)
+            # Poll for result (max 120 seconds - allows for GPU/Large model loading)
             logger.info(f"[REVIEW DEBUG] Starting to wait for inference result for request {result.request_id}")
-            for i in range(300):
+            for i in range(600):
                 await asyncio.sleep(0.2)
                 if i % 25 == 0:
                     logger.info(f"Waiting for inference result... ({i*0.2:.1f}s)")
@@ -441,7 +441,7 @@ async def inference_frontend(
                     
                     return response_data
             
-            logger.error(f"Inference timeout after 60s for request {result.request_id}")
+            logger.error(f"Inference timeout after 120s for request {result.request_id}")
             return JSONResponse(
                 status_code=408,
                 content={"error": "Inference timeout - please try again", "request_id": result.request_id}
@@ -690,6 +690,55 @@ async def get_hospital_stats():
             "total_hospitals": 0
         }
 
+
+@router.post("/register_hospital", tags=["Authentication"])
+async def register_hospital(
+    hospital_name: str = Form(...),
+    admin_email: str = Form(...),
+    password: str = Form(...),
+    hospital_id: str = Form(...),
+    region: str = Form("Global"),
+    compute_capability: str = Form("CPU"),
+    compliance_accepted: bool = Form(False)
+):
+    """
+    Register a new hospital node
+    """
+    try:
+        from api.user_management import UserManager, UserCreate
+        user_manager = UserManager()
+        
+        if not compliance_accepted:
+             raise HTTPException(status_code=400, detail="Compliance must be accepted")
+        
+        # Create hospital admin user
+        new_user = user_manager.create_user(UserCreate(
+            username=f"admin_{hospital_id.lower()}", # Auto-generate username
+            email=admin_email,
+            password=password,
+            role="hospital_admin",
+            hospital_id=hospital_id, # Link to hospital ID
+            full_name=f"{hospital_name} Admin",
+            
+            # Hospital Metadata
+            hospital_name=hospital_name,
+            region=region,
+            compute_capability=compute_capability,
+            compliance_accepted=True
+        ))
+        
+        return {
+            "status": "success",
+            "message": f"Hospital {hospital_name} registered successfully",
+            "admin_username": new_user.username,
+            "hospital_id": hospital_id
+        }
+        
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Registration error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 # Store start time for uptime calculation
 import time

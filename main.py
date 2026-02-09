@@ -419,26 +419,56 @@ async def metrics():
 async def get_dashboard_stats():
     """Get real-time dashboard statistics"""
     from datetime import datetime, timedelta
+    from sqlalchemy import text
     
     # Get queue status
     queue_length = queue_handler.request_queue.qsize()
     max_queue_size = config.MAX_QUEUE_SIZE
     
-    # Count completed requests from cache
-    total_requests = len(queue_handler.result_cache)
-    completed_requests = sum(1 for r in queue_handler.result_cache.values() if r.get('status') == 'completed')
-    failed_requests = sum(1 for r in queue_handler.result_cache.values() if r.get('status') == 'error')
+    # Count from in-memory cache (current session)
+    cache_total = len(queue_handler.result_cache)
+    cache_completed = sum(1 for r in queue_handler.result_cache.values() if r.get('status') == 'completed')
+    cache_failed = sum(1 for r in queue_handler.result_cache.values() if r.get('status') == 'error')
     
-    # Calculate today's requests (approximation - last 100 results)
-    today_count = min(completed_requests, 100)
+    # Also get persistent stats from database (labeled_data = inference records)
+    db_total = 0
+    db_completed = 0
+    avg_db_confidence = 0.0
+    try:
+        from api.radiologist_routes import get_db_connection
+        conn = get_db_connection()
+        # Count all records in labeled_data (includes pending + reviewed)
+        db_total = conn.execute(text("SELECT COUNT(*) FROM labeled_data")).scalar() or 0
+        
+        # Count reviewed records
+        db_completed = conn.execute(text("SELECT COUNT(*) FROM labeled_data WHERE status = 'reviewed'")).scalar() or 0
+        
+        # Get average confidence from labeled_data
+        avg_db_confidence = conn.execute(text("SELECT AVG(ai_confidence) FROM labeled_data")).scalar() or 0.0
+        
+        conn.close()
+    except Exception as e:
+        logger.warning(f"Could not fetch DB stats: {e}")
     
-    # Calculate average confidence (from recent results)
+    # Combine cache and DB counts
+    total_requests = cache_total + db_total
+    completed_requests = cache_completed + db_completed
+    failed_requests = cache_failed
+    
+    # Calculate average confidence (combine cache and DB)
     confidences = []
     for result in queue_handler.result_cache.values():
         if result.get('status') == 'completed' and 'confidence' in result:
             confidences.append(result['confidence'])
     
-    avg_confidence = sum(confidences) / len(confidences) if confidences else 0.0
+    if confidences and avg_db_confidence:
+        avg_confidence = (sum(confidences) / len(confidences) + avg_db_confidence) / 2
+    elif confidences:
+        avg_confidence = sum(confidences) / len(confidences)
+    elif avg_db_confidence:
+        avg_confidence = avg_db_confidence
+    else:
+        avg_confidence = 0.0
     
     # System status
     queue_usage = (queue_length / max_queue_size) * 100 if max_queue_size > 0 else 0
@@ -453,7 +483,7 @@ async def get_dashboard_stats():
         "total_analyses": total_requests,
         "completed_analyses": completed_requests,
         "failed_analyses": failed_requests,
-        "today_analyses": today_count,
+        "today_analyses": min(completed_requests, 100),
         "queue_length": queue_length,
         "max_queue_size": max_queue_size,
         "queue_usage_percent": round(queue_usage, 1),

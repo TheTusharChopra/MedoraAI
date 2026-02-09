@@ -86,6 +86,29 @@ class FederatedModelManager:
             self.hospitals[hospital_id] = HospitalParticipant(hospital_id=hospital_id)
             logger.info(f"Registered hospital: {hospital_id}")
         return self.hospitals[hospital_id]
+        
+    def sync_with_db(self):
+        """Sync in-memory hospital list with database"""
+        try:
+            from api.user_management import users_table, engine
+            from sqlalchemy import select
+            
+            with engine.connect() as conn:
+                # Find all hospital admins
+                stmt = select(users_table).where(users_table.c.role.in_(['hospital_admin', 'hospital_client']))
+                rows = conn.execute(stmt).all()
+                
+                for row in rows:
+                    if row.hospital_id and row.hospital_id not in self.hospitals:
+                        self.register_hospital(row.hospital_id)
+                        # Initialize metadata if available
+                        if hasattr(row, 'local_accuracy') and row.local_accuracy:
+                            self.hospitals[row.hospital_id].local_accuracy = row.local_accuracy
+                        if hasattr(row, 'global_accuracy') and row.global_accuracy:
+                             self.hospitals[row.hospital_id].global_accuracy = row.global_accuracy
+                             
+        except Exception as e:
+            logger.warning(f"Failed to sync hospitals from DB: {e}")
     
     
     def start_new_round(self) -> FederatedRound:
@@ -234,6 +257,9 @@ class FederatedModelManager:
     
     def get_statistics(self) -> Dict:
         """Get federated learning statistics"""
+        # Sync with database to get newly registered hospitals
+        self.sync_with_db()
+        
         total_hospitals = len(self.hospitals)
         active_hospitals = sum(1 for h in self.hospitals.values() if h.is_active)
         
@@ -290,6 +316,9 @@ class FederatedModelManager:
             try:
                 # Wait for interval
                 await asyncio.sleep(interval_hours * 3600)
+                
+                # Sync with database to get newly registered hospitals
+                self.sync_with_db()
                 
                 # Check if we have enough hospitals
                 active_hospitals = [h for h in self.hospitals.values() if h.is_active]

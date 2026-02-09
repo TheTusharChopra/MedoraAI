@@ -29,6 +29,10 @@ class User(BaseModel):
     created_at: Optional[datetime] = None
     last_login: Optional[datetime] = None
     
+    # Hospital Metadata (Required for JWT)
+    hospital_name: Optional[str] = None
+    region: Optional[str] = None
+    
 class UserCreate(BaseModel):
     username: str
     email: EmailStr
@@ -36,6 +40,13 @@ class UserCreate(BaseModel):
     role: str = 'radiologist'
     hospital_id: Optional[str] = None
     full_name: Optional[str] = None
+    
+    # Hospital Metadata
+    hospital_name: Optional[str] = None
+    region: Optional[str] = None
+    compute_capability: Optional[str] = None
+    network_speed: Optional[str] = None
+    compliance_accepted: bool = False
     
     @validator('role')
     def validate_role(cls, v):
@@ -87,6 +98,11 @@ users_table = Table(
     Column('last_login', DateTime),
     Column('failed_login_attempts', Integer, default=0),
     Column('locked_until', DateTime),
+    # Hospital Columns
+    Column('hospital_name', String),
+    Column('region', String),
+    Column('compute_capability', String),
+    Column('compliance_accepted', Boolean, default=False),
     extend_existing=True
 )
 
@@ -140,7 +156,13 @@ class UserManager:
                     role=user_in.role,
                     hospital_id=user_in.hospital_id,
                     full_name=user_in.full_name,
-                    is_active=True
+
+                    is_active=True,
+                    # Hospital Meta
+                    hospital_name=user_in.hospital_name,
+                    region=user_in.region,
+                    compute_capability=user_in.compute_capability,
+                    compliance_accepted=user_in.compliance_accepted
                 )
                 conn.execute(stmt)
                 
@@ -152,7 +174,10 @@ class UserManager:
                 hospital_id=user_in.hospital_id,
                 full_name=user_in.full_name,
                 is_active=True,
-                created_at=datetime.utcnow()
+                created_at=datetime.utcnow(),
+                # Hospital Meta
+                hospital_name=user_in.hospital_name,
+                region=user_in.region
             )
         except Exception as e:
             if "unique constraint" in str(e).lower():
@@ -193,7 +218,10 @@ class UserManager:
                     full_name=row.full_name,
                     is_active=row.is_active,
                     created_at=row.created_at,
-                    last_login=datetime.now()
+                    last_login=datetime.now(),
+                    # Hospital Meta
+                    hospital_name=row.hospital_name,
+                    region=row.region
                 )
             else:
                 # Failure - increment count/lock

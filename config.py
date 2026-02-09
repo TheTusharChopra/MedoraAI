@@ -23,8 +23,10 @@ RELOAD = os.getenv("RELOAD", "False").lower() == "true"
 
 # Queue configuration
 MAX_QUEUE_SIZE = int(os.getenv("MAX_QUEUE_SIZE", 10000))
-NUM_ASYNC_WORKERS = int(os.getenv("NUM_ASYNC_WORKERS", 4))
-PROCESS_POOL_WORKERS = int(os.getenv("PROCESS_POOL_WORKERS", 8))
+# Concurrency
+# REDUCED FOR VM STABILITY (2 vCPUs)
+NUM_ASYNC_WORKERS = 1     # Single async worker per process
+PROCESS_POOL_WORKERS = 1  # Single heavy model process per worker
 
 # Database configuration
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/federated_data/federated.db")
@@ -135,12 +137,12 @@ MODEL_SPECS = {
         'hf_model': 'oohtmeel/swin-tiny-patch4-finetuned-lung-cancer-ct-scans'
     },
     'fracture_detector': {
-        'architecture': 'siglip_bone_fracture',
-        'num_classes': 2,
-        'classes': ['Fractured', 'Not Fractured'],
+        'architecture': 'deta_bone_fracture',
+        'num_classes': 1,  # 1 class: "fracture"
+        'classes': ['Not Fractured', 'Fractured'],
         'pretrained': True,
-        'weight_file': 'bone_fracture',  # Directory with HuggingFace model
-        'hf_model': 'prithivMLmods/Bone-Fracture-Detection'
+        'weight_file': 'bone_fracture_detr',
+        'hf_model': 'Judy07/bone-fracture-DETA'
     },
     'kidney_stone_detector': {
         'architecture': 'resnet34',

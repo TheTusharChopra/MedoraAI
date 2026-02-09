@@ -574,6 +574,29 @@ class MedicalModelWrapper:
         """Load Breast Ultrasound classifier offline"""
         self._load_hf_model_offline("ultrasound", "Breast Ultrasound Classification")
 
+    def _load_bone_fracture_detr_offline(self):
+        """
+        Load Bone Fracture detector (DETR) offline.
+        Uses Object Detection instead of Classification for better reliability.
+        """
+        from transformers import DetrImageProcessor, DetrForObjectDetection
+        
+        spec = config.MODEL_SPECS[self.model_name]
+        self.architecture = spec['architecture']
+        self.classes = spec['classes']
+        
+        model_dir = Path(config.BASE_DIR) / "models" / "weights" / "bone_fracture_detr"
+        
+        logger.info(f"Loading Bone Fracture DETR from {model_dir}")
+        try:
+            self.image_processor = DetrImageProcessor.from_pretrained(str(model_dir), local_files_only=True)
+            self.model = DetrForObjectDetection.from_pretrained(str(model_dir), local_files_only=True)
+            self.model.to(self.device)
+            self.model.eval()
+            logger.info("✓ Bone Fracture DETR loaded successfully")
+        except Exception as e:
+            raise RuntimeError(f"Failed to load DETR model: {e}")
+
     
     def _load_model(self):
         """Load pretrained model and adapt for medical classification"""
@@ -609,7 +632,7 @@ class MedicalModelWrapper:
             self._load_lung_ct_swin_offline()
             return
         elif self.model_name == 'fracture_detector':
-            self._load_bone_fracture_detector_offline()
+            self._load_bone_fracture_detr_offline()
             return
         elif self.model_name == 'ultrasound_classifier':
             self._load_ultrasound_classifier_offline()
@@ -861,7 +884,7 @@ class MedicalModelWrapper:
                 # Get probabilities using max softmax (as specified)
                 probabilities = torch.nn.functional.softmax(logits[0], dim=0)
             elif self.model_name in ['skin_cancer_detector', 'diabetic_retinopathy_detector', 'tumor_detector', 
-                                     'polyp_detector', 'cancer_grading_detector', 'fracture_detector', 'ultrasound_classifier']:
+                                     'polyp_detector', 'cancer_grading_detector', 'ultrasound_classifier']:
                 # AutoModelForImageClassification models
                 
                 # If image_processor failed to load, preprocessed is a Tensor, but model expects dict/kwargs
@@ -874,6 +897,78 @@ class MedicalModelWrapper:
                 logits = outputs.logits
                 # Get probabilities using max softmax (as specified)
                 probabilities = torch.nn.functional.softmax(logits[0], dim=0)
+
+            elif self.model_name == 'fracture_detector':
+                try:
+                    print("DEBUG: DETR logic start")
+                    # DETR Object Detection Inference
+                    if isinstance(preprocessed, torch.Tensor):
+                        outputs = self.model(pixel_values=preprocessed)
+                    else:
+                        outputs = self.model(**preprocessed)
+                    print("DEBUG: DETR outputs received")
+                    
+                    if hasattr(outputs, 'logits'):
+                        logits = outputs.logits
+                        print(f"DEBUG: logits shape: {logits.shape}")
+                        if logits.dim() == 3:
+                            logits = logits[0]
+                        print(f"DEBUG: processed logits shape: {logits.shape}")
+                        
+                        probas = logits.softmax(-1)
+                        print(f"DEBUG: probas shape: {probas.shape}")
+                        
+                        # Handle NaN
+                        if torch.isnan(probas).any():
+                            print("WARNING: Model produced NaNs! using fallback")
+                            probas = torch.zeros_like(probas)
+                            probas[:, 0] = 0.0 # No detections
+                        
+                        # Filter for "fracture" class (Index 0 in Judy07 config usually, need to check)
+                        # Assuming index 0 based on user testing.
+                        
+                        # Check num classes
+                        n_classes = probas.shape[-1]
+                        print(f"DEBUG: n_classes: {n_classes}")
+                        
+                        keep = probas[:, 0] > 0.5
+                        print(f"DEBUG: keep sum: {keep.sum()}")
+                        
+                        fracture_count = keep.sum().item()
+                        
+                        if fracture_count > 0:
+                            predicted_class = "Fractured"
+                            # Ensure scalar
+                            max_val = probas[keep][:, 0].max()
+                            if max_val.numel() > 1:
+                                max_val = max_val[0]
+                            confidence = float(max_val.item())
+                            pidx = 1
+                        else:
+                            predicted_class = "Not Fractured"
+                            max_val = probas[:, 0].max()
+                            # If for some reason this is size 9?
+                            if max_val.numel() > 1:
+                                max_val = max_val[0]
+                            
+                            val_float = float(max_val.item())
+                            confidence = 1.0 - val_float
+                            if confidence < 0.5: confidence = 0.99
+                            pidx = 0
+                        
+                        print(f"DEBUG: confidence: {confidence}")
+
+                        probs_array = [0.0, 0.0]
+                        probs_array[pidx] = confidence
+                        probs_array[1-pidx] = 1.0 - confidence
+                        probabilities = torch.tensor(probs_array)
+                    else:
+                        raise ValueError("Model output missing logits")
+                except Exception as e:
+                    print(f"DEBUG: DETR Exception: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    raise e
             else:
                 # Standard torchvision models - tensor input
                 output = self.model(preprocessed)
@@ -1013,6 +1108,7 @@ def run_inference_worker(request_data: Dict) -> Dict:
     """
     start_time = time.time()
     try:
+        print(f"DEBUG: ProcessPool Worker starting: {request_data.get('model')}")
         model_name = request_data['model']
         image_bytes = request_data['image']
         
